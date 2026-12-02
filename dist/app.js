@@ -1,5 +1,6 @@
 import { createStudioApi } from './assets/studionet.js';
 import { contract } from './config.js';
+import { compareQuotes } from './compare.js';
 import { createDemoApi, currencies, minorUnits, money, checkProof } from './demo.js';
 
 const el = id => document.getElementById(id);
@@ -8,7 +9,7 @@ const form = el('action-form');
 const dialog = el('dialog');
 const demo = createDemoApi();
 const studio = createStudioApi(contract.address);
-const state = { mode:'demo', api:demo, requests:[], request:null, selected:'', quote:'',
+const state = { mode:'demo', api:demo, requests:[], request:null, selected:'', quote:'', comparison:[],
   busy:false, loading:false, revision:0, hasMore:false, action:null, tx:'' };
 const labels = {FIT:'Fit', OUT_OF_SCOPE:'Out of scope', NEEDS_CLARIFICATION:'Needs clarification',
   PENDING:'Awaiting review', COVERED:'Covered', EXCLUDED:'Excluded', UNCLEAR:'Unclear' };
@@ -17,6 +18,7 @@ const tones = {FIT:'good', COVERED:'good', OUT_OF_SCOPE:'bad', EXCLUDED:'bad',
 const enc = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
 const badge = value => '<span class="badge ' + (tones[value] || 'neutral') + '">' + enc(labels[value] || value) + '</span>';
+const checkTag = (ok, pass, fail) => '<small class="' + (ok ? 'pass' : 'fail') + '">' + (ok ? pass : fail) + '</small>';
 const formatDate = value => new Intl.DateTimeFormat('en', { day:'numeric', month:'short', year:'numeric',
   timeZone:'UTC' }).format(new Date(value + 'T00:00:00Z'));
 const compact = value => value.length > 14 ? value.slice(0, 8) + '…' + value.slice(-4) : value;
@@ -100,15 +102,18 @@ function renderBoard() {
     return;
   }
   const quote = findQuote();
+  const canCompare = request.quotes.length >= 2;
   const quotes = request.quotes.map(item => {
     const selected = item.id === state.quote;
+    const checked = state.comparison.includes(item.id);
+    const compare = canCompare ? '<td class="compare-cell"><input type="checkbox" data-compare="' +
+      enc(item.id) + '" aria-label="' + enc('Compare ' + item.supplier + ' (' + item.id + ')') + '"' +
+      (checked ? ' checked' : '') + (state.loading || state.busy || (!checked && state.comparison.length === 2) ? ' disabled' : '') + '></td>' : '';
     return '<tr' + (selected ? ' class="selected"' : '') + '><th scope="row"><button type="button" class="vendor" data-quote="' +
       enc(item.id) + '" aria-pressed="' + selected + '">' + enc(item.supplier) + '</button></th><td>' +
-      enc(money(item.price_minor, request.currency)) + '<small class="' + (item.budget_ok ? 'pass' : 'fail') + '">' +
-      (item.budget_ok ? 'Within budget' : 'Over budget') + '</small></td><td>' +
-      enc(formatDate(item.delivery_on)) + '<small class="' + (item.date_ok ? 'pass' : 'fail') + '">' +
-      (item.date_ok ? 'On time' : 'Past deadline') + '</small></td><td>' + badge(item.verdict) +
-      (item.shortlisted ? '<small class="pass">Shortlisted</small>' : '') + '</td></tr>';
+      enc(money(item.price_minor, request.currency)) + checkTag(item.budget_ok, 'Within budget', 'Over budget') + '</td><td>' +
+      enc(formatDate(item.delivery_on)) + checkTag(item.date_ok, 'On time', 'Past deadline') + '</td><td>' + badge(item.verdict) +
+      (item.shortlisted ? '<small class="pass">Shortlisted</small>' : '') + '</td>' + compare + '</tr>';
   }).join('');
   board.innerHTML = '<div class="request-head"><div><p class="meta">' + enc(request.id) +
     '</p><h2>' + enc(request.title) + '</h2></div><div class="head-actions">' +
@@ -119,8 +124,12 @@ function renderBoard() {
     '</dd></div><div><dt>Scope requirements</dt><dd>' + request.requirements.length +
     '</dd></div></dl><div class="section-head table-head"><h3>Supplier quotes</h3><span class="meta">' +
     request.quotes.length + (request.quotes.length === 1 ? ' quote' : ' quotes') + '</span></div>' +
+    (canCompare ? '<div class="compare-toolbar"><span class="muted" id="compare-count" role="status">' +
+      selectionText() + '</span><button class="secondary" type="button" data-action="compare"' +
+      (state.comparison.length === 2 && !state.loading && !state.busy ? '' : ' disabled') + '>Compare quotes</button></div>' : '') +
     (quotes ? '<div class="table-wrap"><table><thead><tr><th scope="col">Supplier</th><th scope="col">Price</th>' +
-      '<th scope="col">Delivery</th><th scope="col">Verdict</th></tr></thead><tbody>' + quotes +
+      '<th scope="col">Delivery</th><th scope="col">Verdict</th>' + (canCompare ? '<th scope="col">Compare</th>' : '') +
+      '</tr></thead><tbody>' + quotes +
       '</tbody></table></div>' : '<p class="empty-quotes">Add a supplier quote to compare it to this checklist.</p>') +
     (quote ? details(quote, request) : '<ul class="request-checklist">' +
       request.requirements.map(value => '<li>' + enc(value) + '</li>').join('') + '</ul>');
@@ -150,7 +159,7 @@ async function loadRequests({ more = false, newest = false } = {}) {
 
 async function loadRequest(id) {
   const revision = ++state.revision;
-  if (state.selected !== id) { state.quote = ''; state.request = null; }
+  if (state.selected !== id) { state.quote = ''; state.request = null; state.comparison = []; }
   state.selected = id;
   state.loading = true;
   render();
@@ -158,6 +167,8 @@ async function loadRequest(id) {
     const request = await state.api.read('get_request', [id]);
     if (revision !== state.revision) return;
     state.request = request;
+    const loadedQuoteIds = new Set(request.quotes.map(quote => quote.id));
+    state.comparison = state.comparison.filter(quoteId => loadedQuoteIds.has(quoteId));
     if (!findQuote()) state.quote = request.quotes[0]?.id || '';
   } catch (error) {
     if (revision === state.revision) status(error.message || 'Could not load this request.');
@@ -170,7 +181,7 @@ async function switchMode(mode) {
   if (state.busy || mode === state.mode) return;
   state.mode = mode;
   state.api = mode === 'demo' ? demo : studio;
-  Object.assign(state, { requests:[], request:null, selected:'', quote:'', hasMore:false });
+  Object.assign(state, { requests:[], request:null, selected:'', quote:'', comparison:[], hasMore:false });
   status('');
   await loadRequests();
 }
@@ -273,6 +284,59 @@ async function showProof(quote) {
   } catch (error) { status(error.message || 'Could not read the shortlist proof.'); }
 }
 
+function selectionText() {
+  return state.comparison.length ? `${state.comparison.length} of 2 selected` : 'Select two quotes to compare.';
+}
+
+function showComparison(request) {
+  const comparison = compareQuotes(request, state.comparison);
+  if (!comparison) return;
+  const { quotes, priceDelta, deliveryDelta, requirements } = comparison;
+  const relativeSupplier = delta => quotes[delta < 0 ? 0 : 1].supplier;
+  const days = Math.abs(deliveryDelta);
+  const priceSummary = priceDelta ? `${relativeSupplier(priceDelta)} costs ${money(Math.abs(priceDelta), request.currency)} less.`
+    : 'Both quotes have the same price.';
+  const deliverySummary = deliveryDelta ? `${relativeSupplier(deliveryDelta)} promises delivery ${days} ${days === 1 ? 'day' : 'days'} earlier.`
+    : 'Both quotes promise the same delivery date.';
+  const row = (label, cell) => '<tr><th scope="row">' + enc(label) + '</th>' +
+    quotes.map(quote => '<td>' + cell(quote) + '</td>').join('') + '</tr>';
+  const scopeRows = requirements.map(({ requirement, checks }) => {
+    const cells = checks.map((check, index) => {
+      const decision = check?.decision ?? (quotes[index].verdict === 'PENDING' ? 'PENDING' : '');
+      return '<td>' + (decision ? badge(decision) : '<span class="muted">No recorded check</span>') +
+        (check?.excerpt ? '<blockquote>' + enc(check.excerpt) + '</blockquote>' : '') + '</td>';
+    });
+    return '<tr><th scope="row">' + enc(requirement) + '</th>' + cells.join('') + '</tr>';
+  }).join('');
+  showDialog('Compare supplier quotes',
+    '<div class="comparison-summary"><p>' + enc(priceSummary) + '</p><p>' + enc(deliverySummary) + '</p></div>' +
+    '<div class="table-wrap" tabindex="0" role="region" aria-label="Quote comparison">' +
+    '<table class="comparison-table"><thead><tr><th scope="col">Review item</th>' + quotes.map(quote =>
+      '<th scope="col">' + enc(quote.supplier) + '<small>' + enc(quote.id) + '</small></th>').join('') + '</tr></thead><tbody>' +
+    row('Price', quote => enc(money(quote.price_minor, request.currency)) +
+      checkTag(quote.budget_ok, 'Within budget', 'Over budget')) +
+    row('Delivery', quote => enc(formatDate(quote.delivery_on)) +
+      checkTag(quote.date_ok, 'On time', 'Past deadline')) +
+    row('Overall verdict', quote => badge(quote.verdict) +
+      (quote.shortlisted ? '<small class="pass">Shortlisted</small>' : '')) +
+    '</tbody><tbody>' + scopeRows + '</tbody></table></div>', null);
+}
+
+board.addEventListener('change', event => {
+  const input = event.target.closest('input[data-compare]');
+  if (!input || state.loading || state.busy) return;
+  const id = input.dataset.compare;
+  if (input.checked && state.comparison.length < 2) state.comparison.push(id);
+  if (!input.checked) state.comparison = state.comparison.filter(selected => selected !== id);
+  const ready = state.comparison.length === 2;
+  for (const checkbox of board.querySelectorAll('[data-compare]')) {
+    checkbox.checked = state.comparison.includes(checkbox.dataset.compare);
+    checkbox.disabled = ready && !checkbox.checked;
+  }
+  el('compare-count').textContent = selectionText();
+  board.querySelector('[data-action="compare"]').disabled = !ready;
+});
+
 board.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button || state.busy) return;
@@ -287,6 +351,7 @@ board.addEventListener('click', event => {
   if (!action) return;
   const request = state.request;
   const quote = findQuote();
+  if (action === 'compare') { showComparison(request); return; }
   if (action === 'proof') { void showProof(quote); return; }
   if (action === 'share') {
     const url = new URL(window.location.href);

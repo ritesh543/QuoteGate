@@ -157,3 +157,19 @@ legend { font-size: .875rem; font-weight: 650; padding: 0 4px; }
   .request-head { flex-wrap: wrap; }
   .head-actions { justify-content: start; }
 }
+
+.compare-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.compare-toolbar .muted { font-size: .875rem; }
+.compare-cell { text-align: center; }
+.compare-cell input { width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; }
+.compare-cell input:disabled { cursor: default; }
+dialog:has(.comparison-table) { width: min(840px, calc(100% - 24px)); }
+.comparison-summary { border: 1px solid #dce3ff; background: #eef2ff; padding: 10px 12px; border-radius: 8px; margin-bottom: 13px; }
+.comparison-summary p { font-size: .9rem; margin: 0; }
+.comparison-summary p + p { margin-top: 4px; }
+.comparison-table { table-layout: fixed; min-width: 380px; }
+.comparison-table th, .comparison-table td { overflow-wrap: anywhere; vertical-align: top; }
+.comparison-table thead small { display: block; margin-top: 3px; font-weight: 500; }
+.comparison-table tbody th { font-size: .875rem; font-weight: 650; }
+.comparison-table tbody td .badge { white-space: normal; }
+.comparison-table tbody + tbody { border-top: 2px solid var(--line); }

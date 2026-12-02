@@ -24,6 +24,12 @@ Upload the contents of `dist/` to a static host for public access. Relative asse
 
 [StudioNet contract](https://explorer-studio.genlayer.com/address/0x399ddf5935744F3B0f6a6092Eb48628D4B0F0Ae6) · [Deployment](https://explorer-studio.genlayer.com/tx/0x57c1d5de66ca1ae404f44e0b95127bb549fd8f0f80859f6c880e345c36eb38d5)
 
+## Milestone — Side-by-side quote comparison
+
+In **Supplier quotes**, select two checkboxes in the **Compare** column and choose **Compare quotes**. The comparison shows each offer's price, delivery date, budget and deadline checks, recorded verdict, and shortlist status. The summary calculates the price and delivery gaps. The scope rows align both suppliers' recorded decisions and verbatim excerpts against each buyer requirement. Quotes awaiting review display that status in the scope rows.
+
+To reproduce the demo, compare **Cedar Press** and **Bright Paper**. Bright Paper is **USD 260** cheaper and promises delivery **one day earlier**, but its original terms explicitly exclude delivery to the venue. The comparison works in Demo and StudioNet and is available without a wallet.
+
 ## How the contract works
 
 - The buyer defines one currency, a budget cap, a delivery deadline, and one to eight criteria. A supplier signs the quote using the request's currency. The contract persists the original quote, the signer and a quote fingerprint.
